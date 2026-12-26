@@ -1,35 +1,34 @@
 # Build container
-FROM golang:1.24 AS builder
+FROM golang:1.26 AS builder
 
-RUN go version
+WORKDIR /build
+COPY go.mod go.sum ./
 
-RUN apt-get update && apt-get upgrade -y && apt-get install -y ca-certificates git zlib1g-dev
-
-COPY . /go/src/github.com/TicketsBot-cloud/votelistener
-WORKDIR /go/src/github.com/TicketsBot-cloud/votelistener
-
-RUN git submodule update --init --recursive --remote
-
-RUN set -Eeux && \
+RUN set -eux && \
     go mod download && \
     go mod verify
 
-RUN GOOS=linux GOARCH=amd64 \
+COPY . .
+
+RUN set -eux && \
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
     go build \
     -trimpath \
     -o main cmd/votelistener/main.go
 
 # Prod container
-FROM ubuntu:latest
+FROM debian:trixie-slim
 
-RUN apt-get update && apt-get upgrade -y && apt-get install -y ca-certificates curl
+RUN set -eux && \
+    apt-get update && \
+    apt-get upgrade -y && \
+    rm -rf /var/lib/apt/lists/* && \
+    useradd -m -u 1000 container
 
-COPY --from=builder /go/src/github.com/TicketsBot-cloud/votelistener/main /srv/votelistener/main
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=builder /build/main /srv/votelistener/main
 
-RUN chmod +x /srv/votelistener/main
-
-RUN useradd -m container
-USER container
+USER 1000
 WORKDIR /srv/votelistener
 
 CMD ["/srv/votelistener/main"]
